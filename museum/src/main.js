@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 
 import { WORKS, SHOWREEL } from './data.js';
 import { createPaintingMaterial } from './shaders.js';
@@ -110,6 +111,7 @@ const dracoLoader = new DRACOLoader();
 dracoLoader.setDecoderPath('./vendor/three/addons/libs/draco/');
 const gltfLoader = new GLTFLoader(manager);
 gltfLoader.setDRACOLoader(dracoLoader);
+const fbxLoader = new FBXLoader(manager);
 
 const texLoader = new THREE.TextureLoader(manager);
 const loadTex = (url, onLoad) => {
@@ -379,39 +381,53 @@ const hero = new THREE.Group();
 hero.position.set(0, 0, 2.6);
 scene.add(hero);
 let heroSculpture = null;
+let heroMixer = null;
 {
   box(2.3, 0.3, 2.3, M.stoneShade, 0, 0.15, 0, hero).receiveShadow = true;
   box(1.75, 1.0, 1.75, M.stone, 0, 0.8, 0, hero).receiveShadow = true;
   box(2.05, 0.18, 2.05, M.stoneShade, 0, 1.39, 0, hero).receiveShadow = true;
   box(1.8, 0.05, 0.02, M.gold, 0, 1.2, 0.88, hero);
   const plaque = signMesh(textSign([
-    { text: 'NEMETONA', font: `600 120px ${FONTS.SERIF}`, y: 110, color: '#3b2e1e', spacing: 24 },
-    { text: '성소의 여신 · 대리석 조각 (복제)', font: `500 54px ${FONTS.SANS}`, y: 220, color: '#5c4a33', spacing: 4 },
+    { text: 'KNIGHT', font: `600 120px ${FONTS.SERIF}`, y: 110, color: '#3b2e1e', spacing: 24 },
+    { text: '인덕대학교 졸업 작품', font: `500 54px ${FONTS.SANS}`, y: 220, color: '#5c4a33', spacing: 4 },
   ], { w: 1400, h: 300 }), 1.5, 1.5 * 300 / 1400, hero);
   plaque.position.set(0, 0.8, 0.876);
 }
 
-gltfLoader.load('assets/models/nemetona.glb', (gltf) => {
-  const model = gltf.scene;
+fbxLoader.load('assets/models/Knight_Idle.fbx', (model) => {
   const box3 = new THREE.Box3().setFromObject(model);
   const size = new THREE.Vector3();
   box3.getSize(size);
-  const scale = 3.0 / Math.max(size.x, size.y, size.z);
+  const maxDim = Math.max(size.x, size.y, size.z) || 1;
+  const scale = 3.0 / maxDim;
   model.scale.setScalar(scale);
+  model.updateMatrixWorld(true);
+  const boxScaled = new THREE.Box3().setFromObject(model);
   const center = new THREE.Vector3();
-  box3.getCenter(center);
-  model.position.set(-center.x * scale, -box3.min.y * scale + 1.48, -center.z * scale);
-  const marbleMat = new THREE.MeshStandardMaterial({ color: 0xd6cdbd, roughness: 0.62, metalness: 0, envMap: envTex, envMapIntensity: 0.25 });
+  boxScaled.getCenter(center);
+  model.position.set(-center.x, 1.48 - boxScaled.min.y, -center.z);
   model.traverse((c) => {
     if (c.isMesh) {
-      c.material = marbleMat;
       c.userData.isHero = true;
       c.castShadow = true;
       c.receiveShadow = true;
+      const mats = Array.isArray(c.material) ? c.material : [c.material];
+      mats.forEach((m) => {
+        if (m && 'envMap' in m) {
+          m.envMap = envTex;
+          m.envMapIntensity = 0.4;
+        }
+      });
     }
   });
+  if (model.animations && model.animations.length > 0) {
+    heroMixer = new THREE.AnimationMixer(model);
+    heroMixer.clipAction(model.animations[0]).play();
+  }
   hero.add(model);
   heroSculpture = model;
+}, undefined, (err) => {
+  console.error('Knight_Idle.fbx 로드 실패:', err);
 });
 
 /* =====================================================================
@@ -1363,6 +1379,7 @@ function update() {
     if (Math.abs(state.target - state.p) < 0.0004 && Math.abs(state.vel) < 0.001) { state.p = state.target; state.vel = 0; }
   }
   const pe = clamp(state.p, 0, MAX_STOP);
+  if (heroMixer) heroMixer.update(dt);
   atmo.update(time);
 
   // ---- 영상: 영상 액자 근처에서만 재생
