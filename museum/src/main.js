@@ -107,6 +107,13 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 const envTex = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
 
 const manager = new THREE.LoadingManager();
+const KNIGHT_TEX_DIR = 'assets/models/Knight_Mixamo_TPose.fbm/';
+const KNIGHT_MISSING_TEX = new Set(['Face', 'FaceAlpha', 'HairF', 'RearHair']);
+manager.setURLModifier((url) => {
+  const m = url.match(/(?:^|\/)assets\/models\/([^/?#]+)$/);
+  if (m && KNIGHT_MISSING_TEX.has(m[1])) return `${KNIGHT_TEX_DIR}${m[1]}.png`;
+  return url;
+});
 const dracoLoader = new DRACOLoader();
 dracoLoader.setDecoderPath('./vendor/three/addons/libs/draco/');
 const gltfLoader = new GLTFLoader(manager);
@@ -394,6 +401,21 @@ let heroMixer = null;
   plaque.position.set(0, 0.8, 0.876);
 }
 
+const loadKnightMap = (file, isSRGB = true) => {
+  const t = texLoader.load(`${KNIGHT_TEX_DIR}${file}`);
+  t.colorSpace = isSRGB ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.anisotropy = ANISO;
+  return t;
+};
+const knightTextures = {
+  Body: { map: loadKnightMap('2233.png') },
+  Head: { map: loadKnightMap('Face.png'), alphaMap: loadKnightMap('FaceAlpha.png', false) },
+  Front_Side: { map: loadKnightMap('HairF.png') },
+  Rear: { map: loadKnightMap('RearHair.png') },
+  Boots: { map: loadKnightMap('Boots_Material.001_BaseColor.png') },
+  Mouth: { map: loadKnightMap('Mouth.png'), alphaMap: loadKnightMap('MA.png', false) },
+};
+
 fbxLoader.load('assets/models/Knight_Idle.fbx', (model) => {
   const box3 = new THREE.Box3().setFromObject(model);
   const size = new THREE.Vector3();
@@ -413,7 +435,42 @@ fbxLoader.load('assets/models/Knight_Idle.fbx', (model) => {
       c.receiveShadow = true;
       const mats = Array.isArray(c.material) ? c.material : [c.material];
       mats.forEach((m) => {
-        if (m && 'envMap' in m) {
+        if (!m) return;
+        const tex = knightTextures[m.name];
+        if (tex) {
+          m.map = tex.map;
+          if (tex.alphaMap) m.alphaMap = tex.alphaMap;
+          if (m.color) m.color.setHex(0xffffff);
+          if (m.name === 'Head') {
+            m.transparent = false;
+            m.alphaTest = 0.5;
+            m.side = THREE.DoubleSide;
+            if ('shininess' in m) m.shininess = 6;
+            if (m.specular) m.specular.setHex(0x141414);
+          } else if (m.name === 'Mouth') {
+            m.transparent = true;
+            m.depthWrite = false;
+            m.polygonOffset = true;
+            m.polygonOffsetFactor = -2;
+            if ('shininess' in m) m.shininess = 6;
+            if (m.specular) m.specular.setHex(0x141414);
+          } else if (m.name === 'Front_Side' || m.name === 'Rear') {
+            m.transparent = false;
+            m.side = THREE.DoubleSide;
+            if ('shininess' in m) m.shininess = 16;
+            if (m.specular) m.specular.setHex(0x262626);
+          } else if (m.name === 'Boots') {
+            m.transparent = false;
+            if ('shininess' in m) m.shininess = 32;
+            if (m.specular) m.specular.setHex(0x444444);
+          } else {
+            m.transparent = false;
+            if ('shininess' in m) m.shininess = 14;
+            if (m.specular) m.specular.setHex(0x222222);
+          }
+          m.needsUpdate = true;
+        }
+        if ('envMap' in m) {
           m.envMap = envTex;
           m.envMapIntensity = 0.4;
         }
